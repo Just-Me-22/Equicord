@@ -255,3 +255,40 @@
     padding: 0.5em;
     color: var(--text-default);
 }
+
+.vc-spotify-backdrop:empty {
+    display: none;
+}
+
+.vc-spotify-backdrop-on {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+}
+
+.vc-spotify-backdrop-on::before,
+.vc-spotify-backdrop-on::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.vc-spotify-backdrop-on::before {
+    inset: calc(var(--vc-spotify-backdrop-blur) * -2);
+    background: var(--vc-spotify-backdrop-image) center / cover no-repeat;
+    filter: blur(var(--vc-spotify-backdrop-blur)) saturate(1.25);
+    opacity: var(--vc-spotify-backdrop-strength);
+    transition: background-image 0.4s ease;
+}
+
+.vc-spotify-backdrop-on::after {
+    inset: 0;
+    background: linear-gradient(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.45));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vc-spotify-backdrop-on::before {
+        transition: none;
+    }
+}

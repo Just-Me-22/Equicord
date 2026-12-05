@@ -24,6 +24,7 @@ import { Devs, EquicordDevs } from "@utils/constants";
 import definePlugin from "@utils/types";
 
 import { settings, toggleHoverControls } from "./settings";
+import { SpotifyCoverBackdrop } from "./spotify/CoverBackdrop";
 import { SpotifyLyrics } from "./spotify/lyrics/components/lyrics";
 import { SpotifyPlayer } from "./spotify/PlayerComponent";
 import { TidalLyrics } from "./tidal/lyrics/components/lyrics";
@@ -103,9 +104,11 @@ export default definePlugin({
                     {showTidalLyrics && lyricsPosition === "above" && <TidalLyrics />}
                     {showTidalControls && <TidalPlayer />}
                     {showTidalLyrics && lyricsPosition === "below" && <TidalLyrics />}
-                    {showSpotifyLyrics && lyricsPosition === "above" && <SpotifyLyrics />}
-                    {showSpotifyControls && <SpotifyPlayer />}
-                    {showSpotifyLyrics && lyricsPosition === "below" && <SpotifyLyrics />}
+                    <SpotifyCoverBackdrop>
+                        {showSpotifyLyrics && lyricsPosition === "above" && <SpotifyLyrics />}
+                        {showSpotifyControls && <SpotifyPlayer />}
+                        {showSpotifyLyrics && lyricsPosition === "below" && <SpotifyLyrics />}
+                    </SpotifyCoverBackdrop>
                 </ErrorBoundary>
 
                 <VencordOriginal {...props} />

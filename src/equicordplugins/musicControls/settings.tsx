@@ -120,6 +120,25 @@ export const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         default: false,
     },
+    spotifyCoverBackdrop: {
+        description: "Show the blurred album cover behind the Spotify player and lyrics",
+        type: OptionType.BOOLEAN,
+        default: true,
+    },
+    spotifyCoverBlur: {
+        description: "How much the cover behind the player is blurred",
+        type: OptionType.SLIDER,
+        markers: [0, 4, 8, 12, 16, 20, 24, 32, 40],
+        default: 8,
+        stickToMarkers: false,
+    },
+    spotifyCoverStrength: {
+        description: "How strongly the cover shows through, in percent",
+        type: OptionType.SLIDER,
+        markers: [10, 25, 40, 55, 70, 85, 100],
+        default: 55,
+        stickToMarkers: false,
+    },
     useSpotifyUris: {
         type: OptionType.BOOLEAN,
         description: "Open Spotify URIs instead of Spotify URLs. Will only work if you have Spotify installed and might not work on all platforms",
