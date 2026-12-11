@@ -140,8 +140,12 @@ export default definePlugin({
             replacement: [
                 {
                     // Style the indicator and add function call to modify the children before rendering
-                    match: /(?<="aria-hidden":!0,children:)\i(?=\}\),\(0,\i\.jsx\)\("span",\{className:\i\.\i,style:\{position:"absolute")/,
-                    replace: "$self.renderTypingUsers({ users: arguments[0]?.typingUserObjects, guildId: arguments[0]?.channel?.guild_id, children: $& })"
+                    match: /(?<="aria-hidden":!0,children:)(\i)(?=\}\)\]\}\);.{0,900}?visibility:"hidden"\},"aria-hidden":!0,ref:\i,children:(\i)\})/,
+                    replace: "$self.renderTypingUsers({ users: arguments[0]?.typingUserObjects, guildId: arguments[0]?.channel?.guild_id, full: $2, children: $1 })"
+                },
+                {
+                    match: /(?=let\{[^}]{0,300}typingUsers:\i,)/,
+                    replace: "let typingProps = arguments[0];"
                 },
                 {
                     match: /(?<=function \i\(\i\)\{)(?=[^}]+?\{channel:\i,isThreadCreation:\i=!1,\.\.\.\i\})/,
@@ -155,9 +159,8 @@ export default definePlugin({
                 },
                 {
                     // Adds the alternative formatting for several users typing
-                    // users.length > 3 && (component = intl(key))
-                    match: /(&&\(\i=)\i\.\i\.format\(\i\.\i#{intl::SEVERAL_USERS_TYPING_STRONG},\{\}\)/,
-                    replace: "$1$self.buildSeveralUsers({ users: arguments[0]?.typingUserObjects, count: arguments[0]?.typingUserObjects?.length - 2, guildId: arguments[0]?.channel?.guild_id })",
+                    match: /(?<=\.length>3\?)\i\.\i\.format\(\i\.\i#{intl::SEVERAL_USERS_TYPING_STRONG},\{\}\)/,
+                    replace: "$self.buildSeveralUsers({ users: typingProps?.typingUserObjects, count: typingProps?.typingUserObjects?.length - 2, guildId: typingProps?.channel?.guild_id })",
                     predicate: () => settings.store.alternativeFormatting
                 }
             ]
@@ -166,7 +169,7 @@ export default definePlugin({
             find: "this.handleDismissInviteEducation",
             predicate: () => settings.store.amITyping,
             replacement: {
-                match: /\i\.default\.getCurrentUser\(\)/,
+                match: /(?<=getTypingUsers\(\i\.id\)\),\i=.{0,40}?\(\)=>)\i\.default\.getCurrentUser\(\)/,
                 replace: "\"\""
             }
         }
@@ -197,9 +200,9 @@ export default definePlugin({
 
     buildSeveralUsers,
 
-    renderTypingUsers: ErrorBoundary.wrap(({ guildId, users, children }: PropsWithChildren<{ guildId: string, users: User[]; }>) => {
+    renderTypingUsers: ErrorBoundary.wrap(({ guildId, users, full, children }: PropsWithChildren<{ guildId: string, users: User[]; full?: unknown; }>) => {
         try {
-            if (!Array.isArray(children)) {
+            if (!Array.isArray(children) || children !== full) {
                 return children;
             }
 
