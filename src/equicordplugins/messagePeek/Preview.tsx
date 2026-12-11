@@ -51,7 +51,7 @@ export interface PrivateChannelProps extends ActivityCheckProps {
 function getActivityIcons(activities: Activity[] | null, user: User): React.ReactNode {
     if (!activities?.length || !isPluginEnabled(betterActivities.name)) return null;
 
-    return betterActivities.patchActivityList({
+    return betterActivities.renderActivityList({
         activities,
         user,
         hideTooltip: false

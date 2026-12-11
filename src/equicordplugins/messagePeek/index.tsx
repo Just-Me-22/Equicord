@@ -5,6 +5,7 @@
  */
 
 import { DecoratorProps } from "@api/MemberListDecorators";
+import ErrorBoundary from "@components/ErrorBoundary";
 import { Devs, EquicordDevs } from "@utils/constants";
 import definePlugin from "@utils/types";
 
@@ -27,7 +28,7 @@ export default definePlugin({
             find: "PrivateChannel.renderAvatar",
             replacement: {
                 match: /,subText:\i\.isSystemDM\(\).{0,700}:null,(?=name:)/,
-                replace: ",subText:$self.getSubText(arguments[0]),"
+                replace: ",subText:$self.renderSubText(arguments[0]),"
             }
         },
         {
@@ -69,7 +70,11 @@ export default definePlugin({
         return channel ? <Decorator channel={channel} /> : null;
     },
 
-    getSubText(props: PrivateChannelProps) {
-        return <SubText {...props} />;
+    renderSubText(props: PrivateChannelProps) {
+        return (
+            <ErrorBoundary noop>
+                <SubText {...props} />
+            </ErrorBoundary>
+        );
     }
 });

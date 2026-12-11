@@ -97,7 +97,8 @@
 
 /* as its in the same region as notices, it needs to hide itself when a notice is shown
    there's no permanent notices, right? */
-[class*="notice"] + .vc-channeltabs-container-top {
+[class*="notice"] + .vc-channeltabs-container-top,
+[class*="bannerRow"]:not(:empty) + .vc-channeltabs-container-top {
     z-index: 1;
     height: 32px;
     overflow: hidden;
@@ -461,13 +462,13 @@
     transform: translate(0, -50%);
 }
 
-.vc-channeltabs-bookmark-search-input,
-.vc-channeltabs-tab-search-input {
+.vc-channeltabs-bookmark-search-field input,
+.vc-channeltabs-tab-search-field input {
     padding-right: 34px !important;
 }
 
-.vc-channeltabs-search-counted .vc-channeltabs-bookmark-search-input,
-.vc-channeltabs-search-counted .vc-channeltabs-tab-search-input {
+.vc-channeltabs-search-counted .vc-channeltabs-bookmark-search-field input,
+.vc-channeltabs-search-counted .vc-channeltabs-tab-search-field input {
     padding-right: 58px !important;
 }
 

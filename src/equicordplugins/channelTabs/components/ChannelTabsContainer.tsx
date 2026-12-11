@@ -429,7 +429,6 @@ export default function ChannelsTabsContainer(props: BasicChannelTabsProps) {
             <div className={cl("tab-search-field")}>
                 <TextInput
                     inputRef={searchInputRef}
-                    inputClassName={cl("tab-search-input")}
                     style={{ width: "100%" }}
                     value={searchQuery}
                     onChange={value => {
