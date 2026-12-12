@@ -6,7 +6,9 @@
 
 import { Message, ReactionEmoji } from "@vencord/discord-types";
 import { findByPropsLazy } from "@webpack";
-import { FluxDispatcher, MessageStore, useEffect, UserStore, useState } from "@webpack/common";
+import { ChannelStore, FluxDispatcher, MessageStore, useEffect, UserStore, useState } from "@webpack/common";
+
+import { startKeywordHighlight, stopKeywordHighlight } from "./content";
 
 const MessageActions = findByPropsLazy("fetchMessages", "sendMessage");
 
@@ -51,14 +53,59 @@ export function reactionOn(message: Message): SeenReaction | null {
 }
 
 const PARALLEL = 3;
+const RETRIES = 3;
+const RETRY_MS = 15_000;
 const asked = new Set<string>();
 const waiting: string[] = [];
+const tries = new Map<string, number>();
+const retryTimers = new Set<ReturnType<typeof setTimeout>>();
+const wanted = new Set<string>();
+const loadListeners = new Set<() => void>();
 let running = 0;
+
+export function loadAll(channelIds: string[]) {
+    for (const channelId of channelIds) {
+        if (asked.has(channelId) || MessageStore.getLastMessage(channelId) || !ChannelStore.getChannel(channelId)?.lastMessageId) continue;
+        asked.add(channelId);
+        wanted.add(channelId);
+        waiting.push(channelId);
+    }
+    pump();
+}
+
+export function isLoadingAll() {
+    return wanted.size > 0;
+}
+
+export function onLoaded(listener: () => void) {
+    loadListeners.add(listener);
+    return () => void loadListeners.delete(listener);
+}
+
+const translations = new Map<string, string>();
+const translationListeners = new Set<() => void>();
+
+export function setTranslation(messageId: string, text: string) {
+    translations.set(messageId, text);
+    translationListeners.forEach(notify => notify());
+}
+
+export function useTranslation(messageId: string) {
+    const [, bump] = useState(0);
+
+    useEffect(() => {
+        const notify = () => bump(n => n + 1);
+        translationListeners.add(notify);
+        return () => void translationListeners.delete(notify);
+    }, []);
+
+    return translations.get(messageId);
+}
 
 function pump() {
     while (running < PARALLEL && waiting.length) {
         const channelId = waiting.shift()!;
-        if (!watchers.has(channelId)) {
+        if (!watchers.has(channelId) && !wanted.has(channelId)) {
             asked.delete(channelId);
             continue;
         }
@@ -67,6 +114,19 @@ function pump() {
         void loadRecent(channelId, 1).then(() => {
             running--;
             pump();
+            if (wanted.delete(channelId)) loadListeners.forEach(notify => notify());
+
+            if (MessageStore.getLastMessage(channelId) || !ChannelStore.getChannel(channelId)?.lastMessageId) return;
+            const attempt = (tries.get(channelId) ?? 0) + 1;
+            tries.set(channelId, attempt);
+            if (attempt > RETRIES) return;
+
+            const retry = setTimeout(() => {
+                retryTimers.delete(retry);
+                asked.delete(channelId);
+                if (watchers.has(channelId)) fetchLast(channelId);
+            }, RETRY_MS * attempt);
+            retryTimers.add(retry);
         });
     }
 }
@@ -135,17 +195,24 @@ export function useMinute(active: boolean) {
 }
 
 export function startWatching() {
+    startKeywordHighlight();
     for (const event of MESSAGE_EVENTS) FluxDispatcher.subscribe(event, onMessageEvent);
     for (const event of REACTION_EVENTS) FluxDispatcher.subscribe(event, onReaction);
 }
 
 export function stopWatching() {
+    stopKeywordHighlight();
     for (const event of MESSAGE_EVENTS) FluxDispatcher.unsubscribe(event, onMessageEvent);
     for (const event of REACTION_EVENTS) FluxDispatcher.unsubscribe(event, onReaction);
     watchers.clear();
     reactions.clear();
     waiting.length = 0;
     asked.clear();
+    tries.clear();
+    for (const retry of retryTimers) clearTimeout(retry);
+    retryTimers.clear();
+    wanted.clear();
+    translations.clear();
     tickers.clear();
     clearInterval(timer);
     timer = undefined;

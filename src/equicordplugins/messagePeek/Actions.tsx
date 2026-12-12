@@ -4,15 +4,18 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { isPluginEnabled } from "@api/PluginManager";
+import { Settings } from "@api/Settings";
+import { translate } from "@plugins/translate/utils";
 import { classNameFactory } from "@utils/css";
 import { sendMessage } from "@utils/discord";
 import { Logger } from "@utils/Logger";
 import { Channel, Emoji, Message } from "@vencord/discord-types";
 import { findByPropsLazy, findComponentByCodeLazy } from "@webpack";
-import { Constants, DraftActions, DraftStore, DraftType, EmojiStore, IconUtils, MessageStore, Popout, ReadStateStore, ReadStateUtils, RestAPI, showToast, useEffect, useRef, UserStore, useState, useStateFromStores } from "@webpack/common";
+import { Checkbox, Constants, DraftActions, DraftStore, DraftType, EmojiStore, IconUtils, MessageStore, Popout, ReadStateStore, ReadStateUtils, RestAPI, showToast, SnowflakeUtils, useEffect, useRef, UserStore, useState, useStateFromStores } from "@webpack/common";
 
-import { displayName, getMessageContent } from "./content";
-import { loadRecent, useLastMessage } from "./hooks";
+import { displayName, getMessageContent, plainText } from "./content";
+import { loadRecent, setTranslation, useLastMessage, useTranslation } from "./hooks";
 import { settings } from "./settings";
 
 const cl = classNameFactory("vc-message-peek-");
@@ -78,7 +81,7 @@ function Context({ channel }: { channel: Channel; }) {
             const content = getMessageContent(message);
             if (!content) return null;
             return <div key={message.id} className={cl("context-line")}>
-                <span className={cl("context-name")}>{nameOf(message)}</span>{content.action ? " " : ": "}{content.text}
+                <span className={cl("context-name")}>{nameOf(message)}</span>{content.action || content.verb ? " " : ": "}{content.text}
             </div>;
         })}
     </div>;
@@ -113,10 +116,11 @@ function Composer({ channel, close }: { channel: Channel; close: () => void; }) 
 
     return <div className={cl("composer")}>
         <Context channel={channel} />
-        {last && <label className={cl("thread")}>
-            <input type="checkbox" checked={threaded} onChange={e => setThreaded(e.currentTarget.checked)} />
-            {last.author.id === UserStore.getCurrentUser()?.id ? "Reply to your message" : `Reply to ${displayName(last.author.id)}`}
-        </label>}
+        {last && <div className={cl("thread")}>
+            <Checkbox value={threaded} onChange={() => setThreaded(on => !on)}>
+                {last.author.id === UserStore.getCurrentUser()?.id ? "Reply to your message" : `Reply to ${displayName(last.author.id)}`}
+            </Checkbox>
+        </div>}
         <ChannelTextArea
             className={cl("reply")}
             type={ChatInputTypes.USER_PROFILE_REPLY}
@@ -217,18 +221,72 @@ const REACT_ICON = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16
 export const READ_ICON = "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z";
 const MORE_ICON = "M13 5a1 1 0 1 0-2 0v6H5a1 1 0 1 0 0 2h6v6a1 1 0 1 0 2 0v-6h6a1 1 0 1 0 0-2h-6V5Z";
 
+const LATER_ICON = "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Zm1 2v12.6l5-2.9 5 2.9V5H7Z";
+const TRANSLATE_ICON = "M4 5h7V3h2v2h7v2h-2.1a14 14 0 0 1-3.4 6.6l2.3 2.3-1.4 1.4-2.4-2.4A14 14 0 0 1 8 17.3l-.8-1.8a12 12 0 0 0 3.4-1.8A12 12 0 0 1 8 10h2.1a10 10 0 0 0 2 2.4A12 12 0 0 0 15.3 7H4V5Zm13 9h2l4 9h-2.2l-.9-2h-3.8l-.9 2H13l4-9Zm-.1 5h2.2L18 16.6 16.9 19Z";
+const LATER_LIMIT = 50;
+
+interface Later {
+    channelId: string;
+    guildId: string;
+    messageId: string;
+    name: string;
+    text: string;
+    at: number;
+}
+
+function saveForLater(channel: Channel, message: Message) {
+    const store = Settings.plugins.ChannelPeek;
+    const list = ((store.later ?? []) as Later[]).map(one => ({ ...one }));
+    if (list.some(one => one.messageId === message.id)) return showToast({ text: "Already saved for later" });
+
+    store.later = [{
+        channelId: channel.id,
+        guildId: "",
+        messageId: message.id,
+        name: nameOf(message),
+        text: plainText(message).slice(0, 200),
+        at: SnowflakeUtils.extractTimestamp(message.id)
+    }, ...list].slice(0, LATER_LIMIT);
+    showToast({ text: "Saved for later. It is in Catch Up.", variant: "success" });
+}
+
 export function Actions({ channel }: { channel: Channel; }) {
-    const { quickReply, quickReact, markReadButton } = settings.use(["quickReply", "quickReact", "markReadButton"]);
+    const { quickReply, quickReact, markReadButton, laterButton, translateButton } = settings.use(["quickReply", "quickReact", "markReadButton", "laterButton", "translateButton"]);
     const message = useLastMessage(channel.id);
+    const translation = useTranslation(message?.id ?? "");
     const unread = useStateFromStores([ReadStateStore], () => ReadStateStore.hasUnread(channel.id));
     const [open, setOpen] = useState(0);
 
     const onToggle = (next: boolean) => setOpen(n => n + (next ? 1 : -1));
     const canReact = quickReact && message;
     const canMarkRead = markReadButton && unread;
-    if (!quickReply && !canReact && !canMarkRead) return null;
+    const canSave = laterButton && message && isPluginEnabled("ChannelPeek");
+    const canTranslate = translateButton && message?.content && !translation && isPluginEnabled("Translate");
+    if (!quickReply && !canReact && !canMarkRead && !canSave && !canTranslate) return null;
 
     return <div className={cl("actions", { "actions-open": open > 0 })}>
+        {canTranslate && <button
+            className={cl("action")}
+            aria-label="Translate the last message"
+            onClick={e => {
+                stop(e);
+                translate("received", message.content)
+                    .then(result => setTranslation(message.id, result.text))
+                    .catch(() => showToast({ text: "Could not translate that", variant: "critical" }));
+            }}
+        >
+            <svg width={14} height={14} viewBox="0 0 24 24"><path fill="currentColor" d={TRANSLATE_ICON} /></svg>
+        </button>}
+        {canSave && <button
+            className={cl("action")}
+            aria-label="Read later"
+            onClick={e => {
+                stop(e);
+                saveForLater(channel, message);
+            }}
+        >
+            <svg width={14} height={14} viewBox="0 0 24 24"><path fill="currentColor" d={LATER_ICON} /></svg>
+        </button>}
         {quickReply && <PopoutAction
             label="Reply without opening the conversation"
             icon={REPLY_ICON}

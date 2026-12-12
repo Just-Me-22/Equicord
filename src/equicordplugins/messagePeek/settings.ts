@@ -5,23 +5,26 @@
  */
 
 import { definePluginSettings } from "@api/Settings";
+import { Heading } from "@components/Heading";
 import { OptionType } from "@utils/types";
+import { React } from "@webpack/common";
+
+function heading(text: string) {
+    return {
+        type: OptionType.COMPONENT as const,
+        component: () => React.createElement(Heading, { tag: "h5", className: "vc-message-peek-group" }, text)
+    };
+}
 
 export const settings = definePluginSettings({
-    hideMuted: {
-        type: OptionType.BOOLEAN,
-        description: "Hide message previews and timestamps for muted DMs and group chats.",
-        default: false
-    },
-    hideInStreamerMode: {
-        type: OptionType.BOOLEAN,
-        description: "Hide message previews while Streamer Mode hides personal information.",
-        default: false
-    },
-    blurPreviews: {
-        type: OptionType.BOOLEAN,
-        description: "Blur message previews until you hover them.",
-        default: false
+    headingLine: heading("What the line says"),
+    previewLines: {
+        type: OptionType.SELECT,
+        description: "How many lines a preview may use.",
+        options: [
+            { label: "One", value: "1", default: true },
+            { label: "Two", value: "2" }
+        ]
     },
     activityRule: {
         type: OptionType.SELECT,
@@ -30,14 +33,6 @@ export const settings = definePluginSettings({
             { label: "After an hour without messages", value: "switch", default: true },
             { label: "Never", value: "message" },
             { label: "Whenever they have one", value: "activity" }
-        ]
-    },
-    previewLines: {
-        type: OptionType.SELECT,
-        description: "How many lines a preview may use.",
-        options: [
-            { label: "One", value: "1", default: true },
-            { label: "Two", value: "2" }
         ]
     },
     timestampStyle: {
@@ -66,7 +61,7 @@ export const settings = definePluginSettings({
     },
     thumbnails: {
         type: OptionType.BOOLEAN,
-        description: "Show a thumbnail instead of the words \"1 image\".",
+        description: "Show a thumbnail instead of the words \"1 image\". Hover it for a larger one.",
         default: false
     },
     senderAvatars: {
@@ -74,6 +69,8 @@ export const settings = definePluginSettings({
         description: "Show the sender's avatar before their name.",
         default: false
     },
+
+    headingUrgency: heading("What is worth your attention"),
     boldUnread: {
         type: OptionType.BOOLEAN,
         description: "Bold the preview of unread conversations.",
@@ -90,10 +87,32 @@ export const settings = definePluginSettings({
         default: ""
     },
     staleAfter: {
-        type: OptionType.NUMBER,
-        description: "Fade previews older than this many hours. 0 leaves them alone.",
-        default: 0
+        type: OptionType.SLIDER,
+        description: "Fade previews older than this many hours.",
+        markers: [0, 1, 3, 6, 12, 24, 48, 72],
+        default: 0,
+        stickToMarkers: true,
+        componentProps: { onValueRender: (value: number) => value ? `${Math.round(value)} h` : "Off" }
     },
+
+    headingPrivacy: heading("What stays out of sight"),
+    hideMuted: {
+        type: OptionType.BOOLEAN,
+        description: "Hide message previews and timestamps for muted DMs and group chats.",
+        default: false
+    },
+    hideInStreamerMode: {
+        type: OptionType.BOOLEAN,
+        description: "Hide message previews while Streamer Mode hides personal information.",
+        default: false
+    },
+    blurPreviews: {
+        type: OptionType.BOOLEAN,
+        description: "Blur message previews until you hover them.",
+        default: false
+    },
+
+    headingActions: heading("What you can do from a row"),
     fullTextTooltip: {
         type: OptionType.BOOLEAN,
         description: "Hovering a preview shows the whole message.",
@@ -119,9 +138,19 @@ export const settings = definePluginSettings({
         description: "Hovering an unread conversation offers a mark-as-read button.",
         default: false
     },
+    laterButton: {
+        type: OptionType.BOOLEAN,
+        description: "Hovering a conversation offers a read later button, when the ChannelPeek plugin is on. Saved messages show in its Catch Up.",
+        default: false
+    },
+    translateButton: {
+        type: OptionType.BOOLEAN,
+        description: "Hovering a conversation offers a translate button, when the Translate plugin is on.",
+        default: false
+    },
     searchBox: {
         type: OptionType.BOOLEAN,
-        description: "Add a box above the DM list that searches names and last messages.",
+        description: "Add a box above the DM list that filters it by name, and by the last message of conversations whose preview has loaded.",
         default: false
     }
 });

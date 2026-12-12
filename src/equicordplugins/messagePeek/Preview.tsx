@@ -12,11 +12,11 @@ import { classes } from "@utils/misc";
 import { Activity, ApplicationStream, Channel, Message, OnlineStatus, ReactionEmoji, User } from "@vencord/discord-types";
 import { MessageType } from "@vencord/discord-types/enums";
 import { findByCodeLazy, findComponentByCodeLazy, findCssClassesLazy } from "@webpack";
-import { CallStore, DraftStore, DraftType, ExperimentStore, IconUtils, NavigationRouter, Parser, ReadStateStore, ReferencedMessageStore, RelationshipStore, SelectedChannelStore, SnowflakeUtils, StreamerModeStore, Tooltip, TypingStore, UserGuildSettingsStore, UserStore, useStateFromStores } from "@webpack/common";
+import { CallStore, DraftStore, DraftType, ExperimentStore, IconUtils, NavigationRouter, Parser, ReadStateStore, ReferencedMessageStore, RelationshipStore, SelectedChannelStore, SnowflakeUtils, StreamerModeStore, Tooltip, TypingStore, useEffect, useRef, UserGuildSettingsStore, UserStore, useStateFromStores } from "@webpack/common";
 
 import { Actions } from "./Actions";
-import { displayName, formatRelativeTime, formatTimestamp, getMessageContent, Icons, isStale, matchesKeyword, plainText } from "./content";
-import { reactionOn, useLastMessage, useMinute } from "./hooks";
+import { displayName, formatRelativeTime, formatTimestamp, getMessageContent, Icons, isStale, markKeywords, plainText } from "./content";
+import { reactionOn, useLastMessage, useMinute, useTranslation } from "./hooks";
 import { settings } from "./settings";
 
 const cl = classNameFactory("vc-message-peek-");
@@ -112,6 +112,13 @@ function repliesTo(message: Message, userId: string | undefined) {
 
 function MessageLine({ channel, user, message }: { channel: Channel; user: User | null | undefined; message: Message; }) {
     const { unread, count } = useUnread(channel.id);
+    const translation = useTranslation(message.id);
+    const line = useRef<HTMLSpanElement>(null);
+
+    useEffect(() => {
+        if (line.current) return markKeywords(line.current);
+    });
+
     const smynName = isPluginEnabled(showMeYourName.name)
         ? showMeYourName.getTypingMemberListProfilesReactionsVoiceNameText({ user: user ?? message.author, type: "membersList" })
         : null;
@@ -138,12 +145,13 @@ function MessageLine({ channel, user, message }: { channel: Channel; user: User 
     const prefix = content.missed ? ""
         : content.action ? `${authorName} `
             : repliesTo(message, me) ? named ? `${authorName} replied to you: ` : "Replied to you: "
-                : named ? `${authorName}: ` : "";
+                : !named ? ""
+                    : content.verb ? `${authorName} ` : `${authorName}: `;
 
     const body = blocked ? "Blocked message"
         : reaction ? <>{reaction.userId ? `${displayName(reaction.userId)} reacted ` : "Reacted "}<EmojiImage emoji={reaction.emoji} /></>
             : <>
-                {prefix}{content.text}
+                {prefix}{translation ?? content.text}
                 {message.editedTimestamp && !content.action && <span className={cl("edited")}> (edited)</span>}
             </>;
 
@@ -157,7 +165,6 @@ function MessageLine({ channel, user, message }: { channel: Channel; user: User 
                         ActivityClasses.textXs,
                         cl("preview", {
                             unread: boldUnread && unread,
-                            keyword: matchesKeyword(raw),
                             mentioned: message.mentioned && !mine && !blocked,
                             missed: content.missed,
                             stale: isStale(SnowflakeUtils.extractTimestamp(message.id)),
@@ -170,7 +177,7 @@ function MessageLine({ channel, user, message }: { channel: Channel; user: User 
                     onKeyDown={jumpToMessage ? e => e.key === "Enter" && jump(e) : undefined}
                 >
                     {senderAvatars && <img className={cl("avatar")} src={IconUtils.getUserAvatarURL(message.author, false, 16)} alt="" />}
-                    <span className={ActivityClasses.truncated}>{body}</span>
+                    <span ref={line} className={ActivityClasses.truncated}>{body}</span>
                     {Icon && (
                         <span className={cl("icon")}>
                             <Icon size="xxs" className={ActivityClasses.icon} />
