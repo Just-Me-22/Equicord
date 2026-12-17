@@ -5,7 +5,6 @@
  */
 
 import { Channel } from "@vencord/discord-types";
-import { findCssClassesLazy } from "@webpack";
 import { MessageStore, useEffect, UserStore, useState, useStateFromStores } from "@webpack/common";
 
 import { cl, settings } from ".";
@@ -80,8 +79,6 @@ export function clearChannelFromGhost(channelId: string): void {
 export function isChannelCleared(channelId: string): boolean {
     return clearedChannels.has(channelId);
 }
-
-const ChannelWrapperStyles = findCssClassesLazy("muted", "wrapper");
 
 export function Boo({ channel }: { channel: Channel; }) {
     const { id } = channel;
@@ -196,7 +193,7 @@ export function Boo({ channel }: { channel: Channel; }) {
     if (!settings.store.showDmIcons) return null;
 
     return (
-        <div className={cl("icon", ChannelWrapperStyles.wrapper)}>
+        <div className={cl("icon")}>
             <IconGhost fill={state.containsQuestionMark ? "#ff8000" : "currentColor"} />
         </div>
     );
