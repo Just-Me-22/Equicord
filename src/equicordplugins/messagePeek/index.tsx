@@ -9,6 +9,7 @@ import ErrorBoundary from "@components/ErrorBoundary";
 import { Devs, EquicordDevs } from "@utils/constants";
 import definePlugin from "@utils/types";
 
+import { Actions, destroyUndoToast } from "./Actions";
 import { startWatching, stopWatching } from "./hooks";
 import { Decorator, PrivateChannelProps, SubText } from "./Preview";
 import { clearSearch, useFilteredIds, withSearch } from "./Search";
@@ -26,10 +27,16 @@ export default definePlugin({
     patches: [
         {
             find: "PrivateChannel.renderAvatar",
-            replacement: {
-                match: /,subText:\i\.isSystemDM\(\).{0,700}:null,(?=name:)/,
-                replace: ",subText:$self.renderSubText(arguments[0]),"
-            }
+            replacement: [
+                {
+                    match: /,subText:\i\.isSystemDM\(\).{0,700}:null,(?=name:)/,
+                    replace: ",subText:$self.renderSubText(arguments[0]),"
+                },
+                {
+                    match: /withDisplayNameStyles:\i\}\)\}\),\(0,\i\.jsxs\)\("div",\{className:.{1,110}?,children:\[/,
+                    replace: "$&$self.renderActions(arguments[0]),"
+                }
+            ]
         },
         {
             find: '"dm-quick-launcher"===',
@@ -55,6 +62,7 @@ export default definePlugin({
     },
 
     stop() {
+        destroyUndoToast();
         stopWatching();
         clearSearch();
     },
@@ -68,6 +76,14 @@ export default definePlugin({
 
     renderMemberListDecorator({ channel }: DecoratorProps) {
         return channel ? <Decorator channel={channel} /> : null;
+    },
+
+    renderActions({ channel, nameplate }: PrivateChannelProps) {
+        return (
+            <ErrorBoundary noop>
+                <Actions key={channel.id} channel={channel} palette={nameplate?.palette} />
+            </ErrorBoundary>
+        );
     },
 
     renderSubText(props: PrivateChannelProps) {

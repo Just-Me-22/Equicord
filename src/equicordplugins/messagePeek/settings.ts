@@ -81,10 +81,20 @@ export const settings = definePluginSettings({
         description: "Show how many messages are unread.",
         default: false
     },
+    turnIndicator: {
+        type: OptionType.BOOLEAN,
+        description: "Mark when you sent the last message (and when they reacted to it) so you can see whose turn it is.",
+        default: true
+    },
     keywords: {
         type: OptionType.STRING,
         description: "Highlight previews containing any of these words, separated by commas.",
         default: ""
+    },
+    quickSnippets: {
+        type: OptionType.STRING,
+        description: "One-click reply phrases shown inside Quick Reply, separated by commas.",
+        default: "brb, omw, sounds good, on it, thanks!"
     },
     staleAfter: {
         type: OptionType.SLIDER,
@@ -123,10 +133,30 @@ export const settings = definePluginSettings({
         description: "Clicking the preview opens the conversation at that message.",
         default: false
     },
+    copyButton: {
+        type: OptionType.BOOLEAN,
+        description: "Hovering a conversation offers a button to copy its last message.",
+        default: true
+    },
+    muteButton: {
+        type: OptionType.BOOLEAN,
+        description: "Mute for a set time from More, or unmute from the conversation row.",
+        default: true
+    },
+    pinButton: {
+        type: OptionType.BOOLEAN,
+        description: "Pin a conversation from More or Quick Reply when PinDMs is on.",
+        default: true
+    },
     quickReply: {
         type: OptionType.BOOLEAN,
         description: "Hovering a conversation offers a reply box.",
         default: false
+    },
+    markReadOnReply: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically mark a conversation as read when sending a quick reply.",
+        default: true
     },
     quickReact: {
         type: OptionType.BOOLEAN,
@@ -135,7 +165,7 @@ export const settings = definePluginSettings({
     },
     markReadButton: {
         type: OptionType.BOOLEAN,
-        description: "Hovering an unread conversation offers a mark-as-read button.",
+        description: "Mark conversations as read or unread from More.",
         default: false
     },
     laterButton: {
@@ -148,9 +178,19 @@ export const settings = definePluginSettings({
         description: "Hovering a conversation offers a translate button, when the Translate plugin is on.",
         default: false
     },
+    closeButton: {
+        type: OptionType.BOOLEAN,
+        description: "Show Close DM or Leave group at the bottom of More.",
+        default: true
+    },
     searchBox: {
         type: OptionType.BOOLEAN,
-        description: "Add a box above the DM list that filters it by name, and by the last message of conversations whose preview has loaded.",
+        description: "Add a filter bar above the DM list. Supports name, message, from:name, is:unread, is:mention, is:pinned, is:muted, is:group, has:media, has:draft, Arrow keys, and Enter.",
         default: false
+    },
+    filterChips: {
+        type: OptionType.BOOLEAN,
+        description: "Show one-click filter chips under the DM search bar.",
+        default: true
     }
 });

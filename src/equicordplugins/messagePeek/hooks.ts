@@ -6,17 +6,17 @@
 
 import { Message, ReactionEmoji } from "@vencord/discord-types";
 import { findByPropsLazy } from "@webpack";
-import { ChannelStore, FluxDispatcher, MessageStore, useEffect, UserStore, useState } from "@webpack/common";
+import { ChannelStore, FluxDispatcher, MessageStore, showToast, useEffect, UserStore, useState } from "@webpack/common";
 
-import { startKeywordHighlight, stopKeywordHighlight } from "./content";
+import { clearContentCache, isTrustedDiscordMediaUrl, resolveLiveUrl, startKeywordHighlight, stopKeywordHighlight } from "./content";
 
 const MessageActions = findByPropsLazy("fetchMessages", "sendMessage");
 
 const watchers = new Map<string, Set<() => void>>();
 
 const MESSAGE_EVENTS = ["MESSAGE_CREATE", "MESSAGE_UPDATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK", "LOAD_MESSAGES_SUCCESS"] as const;
-
 const REACTION_EVENTS = ["MESSAGE_REACTION_ADD", "MESSAGE_REACTION_REMOVE"] as const;
+const SESSION_EVENTS = ["CONNECTION_OPEN", "LOGOUT"] as const;
 
 interface ReactionEvent {
     type: typeof REACTION_EVENTS[number];
@@ -31,13 +31,33 @@ export interface SeenReaction {
     emoji: ReactionEmoji;
 }
 
+const REACTIONS_MAX = 300;
+const TRANSLATIONS_MAX = 200;
 const reactions = new Map<string, SeenReaction>();
+const sessionResetListeners = new Set<() => void>();
+
+export function onSessionReset(listener: () => void) {
+    sessionResetListeners.add(listener);
+    return () => void sessionResetListeners.delete(listener);
+}
+
+function setCapped<K, V>(map: Map<K, V>, key: K, value: V, max: number) {
+    if (map.has(key)) map.delete(key);
+    while (map.size >= max) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+    }
+    map.set(key, value);
+}
 
 function onReaction(event: ReactionEvent) {
     if (!event.emoji?.name || !watchers.has(event.channelId)) return;
 
     if (event.type === "MESSAGE_REACTION_ADD") {
-        if (event.userId !== UserStore.getCurrentUser()?.id) reactions.set(event.messageId, { userId: event.userId, emoji: event.emoji });
+        if (event.userId !== UserStore.getCurrentUser()?.id) {
+            setCapped(reactions, event.messageId, { userId: event.userId, emoji: event.emoji }, REACTIONS_MAX);
+        }
     } else {
         const seen = reactions.get(event.messageId);
         if (seen?.userId === event.userId && seen.emoji.name === event.emoji.name) reactions.delete(event.messageId);
@@ -86,7 +106,12 @@ const translations = new Map<string, string>();
 const translationListeners = new Set<() => void>();
 
 export function setTranslation(messageId: string, text: string) {
-    translations.set(messageId, text);
+    setCapped(translations, messageId, text, TRANSLATIONS_MAX);
+    translationListeners.forEach(notify => notify());
+}
+
+export function clearTranslation(messageId: string) {
+    if (!translations.delete(messageId)) return;
     translationListeners.forEach(notify => notify());
 }
 
@@ -100,6 +125,146 @@ export function useTranslation(messageId: string) {
     }, []);
 
     return translations.get(messageId);
+}
+
+export interface VoicePlaybackState {
+    active: boolean;
+    playing: boolean;
+    loading: boolean;
+    currentTime: number;
+    duration: number;
+    progress: number;
+}
+
+const IDLE_VOICE: VoicePlaybackState = {
+    active: false,
+    playing: false,
+    loading: false,
+    currentTime: 0,
+    duration: 0,
+    progress: 0
+};
+
+let voiceAudio: HTMLAudioElement | null = null;
+let voiceMessageId: string | null = null;
+let voiceLoading = false;
+let voiceFallbackDuration = 0;
+let voiceToken = 0;
+const voiceListeners = new Set<() => void>();
+
+function notifyVoice() {
+    voiceListeners.forEach(notify => notify());
+}
+
+export function stopVoiceNote() {
+    voiceToken++;
+    voiceLoading = false;
+    voiceMessageId = null;
+    voiceFallbackDuration = 0;
+    if (voiceAudio) {
+        voiceAudio.pause();
+        voiceAudio.removeAttribute("src");
+        voiceAudio.load();
+        voiceAudio = null;
+    }
+    notifyVoice();
+}
+
+export async function toggleVoiceNote(messageId: string, rawUrl: string, fallbackDuration = 0) {
+    if (voiceMessageId === messageId && voiceAudio) {
+        if (voiceLoading) return;
+        if (!voiceAudio.paused) {
+            voiceAudio.pause();
+        } else {
+            await voiceAudio.play().catch(() => {
+                showToast({ text: "Could not play voice message", variant: "critical" });
+            });
+        }
+        notifyVoice();
+        return;
+    }
+
+    stopVoiceNote();
+    const token = ++voiceToken;
+    voiceMessageId = messageId;
+    voiceLoading = true;
+    voiceFallbackDuration = fallbackDuration;
+    notifyVoice();
+
+    const liveUrl = await resolveLiveUrl(rawUrl);
+    if (token !== voiceToken) return;
+
+    if (!liveUrl || !isTrustedDiscordMediaUrl(liveUrl)) {
+        stopVoiceNote();
+        showToast({ text: "Could not load voice message", variant: "critical" });
+        return;
+    }
+
+    const audio = new Audio(liveUrl);
+    audio.preload = "auto";
+    voiceAudio = audio;
+
+    const sync = () => {
+        if (voiceAudio !== audio) return;
+        notifyVoice();
+    };
+
+    audio.addEventListener("loadedmetadata", sync);
+    audio.addEventListener("timeupdate", sync);
+    audio.addEventListener("play", sync);
+    audio.addEventListener("pause", sync);
+    audio.addEventListener("ended", () => {
+        if (voiceAudio !== audio) return;
+        audio.currentTime = 0;
+        notifyVoice();
+    });
+    audio.addEventListener("error", () => {
+        if (voiceAudio !== audio) return;
+        stopVoiceNote();
+        showToast({ text: "Could not play voice message", variant: "critical" });
+    });
+
+    voiceLoading = false;
+    try {
+        await audio.play();
+    } catch {
+        if (token === voiceToken) {
+            stopVoiceNote();
+            showToast({ text: "Could not play voice message", variant: "critical" });
+        }
+        return;
+    }
+    if (token === voiceToken) notifyVoice();
+}
+
+function readVoiceState(messageId: string): VoicePlaybackState {
+    if (!messageId || voiceMessageId !== messageId) return IDLE_VOICE;
+    const currentTime = voiceAudio ? voiceAudio.currentTime : 0;
+    const rawDuration = voiceAudio && Number.isFinite(voiceAudio.duration) && voiceAudio.duration > 0
+        ? voiceAudio.duration
+        : voiceFallbackDuration;
+    const progress = rawDuration > 0 ? Math.min(1, Math.max(0, currentTime / rawDuration)) : 0;
+    return {
+        active: true,
+        playing: Boolean(voiceAudio && !voiceAudio.paused && !voiceAudio.ended),
+        loading: voiceLoading,
+        currentTime,
+        duration: rawDuration,
+        progress
+    };
+}
+
+export function useVoiceState(messageId: string): VoicePlaybackState {
+    const [, bump] = useState(0);
+
+    useEffect(() => {
+        if (!messageId) return;
+        const notify = () => bump(n => n + 1);
+        voiceListeners.add(notify);
+        return () => void voiceListeners.delete(notify);
+    }, [messageId]);
+
+    return readVoiceState(messageId);
 }
 
 function pump() {
@@ -131,8 +296,10 @@ function pump() {
     }
 }
 
-export function loadRecent(channelId: string, limit: number) {
-    return Promise.resolve(MessageActions.fetchMessages({ channelId, limit })).catch(() => { });
+export function loadRecent(channelId: string, limit: number): Promise<boolean> {
+    return Promise.resolve(MessageActions.fetchMessages({ channelId, limit }))
+        .then(() => true)
+        .catch(() => false);
 }
 
 function fetchLast(channelId: string) {
@@ -149,6 +316,24 @@ function onMessageEvent(event: any) {
 
     const listeners = watchers.get(channelId);
     if (listeners) for (const notify of listeners) notify();
+}
+
+function resetSessionState() {
+    stopVoiceNote();
+    clearContentCache();
+    reactions.clear();
+    waiting.length = 0;
+    asked.clear();
+    tries.clear();
+    for (const retry of retryTimers) clearTimeout(retry);
+    retryTimers.clear();
+    wanted.clear();
+    translations.clear();
+    translationListeners.forEach(notify => notify());
+    sessionResetListeners.forEach(notify => notify());
+    for (const listeners of watchers.values()) {
+        for (const notify of listeners) notify();
+    }
 }
 
 export function useLastMessage(channelId: string) {
@@ -198,12 +383,16 @@ export function startWatching() {
     startKeywordHighlight();
     for (const event of MESSAGE_EVENTS) FluxDispatcher.subscribe(event, onMessageEvent);
     for (const event of REACTION_EVENTS) FluxDispatcher.subscribe(event, onReaction);
+    for (const event of SESSION_EVENTS) FluxDispatcher.subscribe(event, resetSessionState);
 }
 
 export function stopWatching() {
+    stopVoiceNote();
     stopKeywordHighlight();
+    clearContentCache();
     for (const event of MESSAGE_EVENTS) FluxDispatcher.unsubscribe(event, onMessageEvent);
     for (const event of REACTION_EVENTS) FluxDispatcher.unsubscribe(event, onReaction);
+    for (const event of SESSION_EVENTS) FluxDispatcher.unsubscribe(event, resetSessionState);
     watchers.clear();
     reactions.clear();
     waiting.length = 0;
@@ -212,7 +401,11 @@ export function stopWatching() {
     for (const retry of retryTimers) clearTimeout(retry);
     retryTimers.clear();
     wanted.clear();
+    loadListeners.clear();
     translations.clear();
+    translationListeners.clear();
+    voiceListeners.clear();
+    sessionResetListeners.clear();
     tickers.clear();
     clearInterval(timer);
     timer = undefined;
