@@ -20,7 +20,8 @@ import { findGroupChildrenByChildId, NavContextMenuPatchCallback } from "@api/Co
 import { OpenExternalIcon, SearchIcon } from "@components/Icons";
 import { Devs } from "@utils/constants";
 import definePlugin from "@utils/types";
-import { Menu } from "@webpack/common";
+import { Message } from "@vencord/discord-types";
+import { ContextMenuApi, Menu } from "@webpack/common";
 
 const Engines = {
     Google: "https://lens.google.com/uploadbyurl?url=",
@@ -32,20 +33,20 @@ const Engines = {
     ImgOps: "https://imgops.com/start?url="
 } as const;
 
+interface SearchableImage {
+    url: string;
+    label: string;
+}
+
 function search(src: string, engine: string) {
     open(engine + encodeURIComponent(src), "_blank");
 }
 
-function makeSearchItem(src: string) {
+function makeEngineItems(src: string, keyPrefix = "search-image") {
     return (
-        <Menu.MenuItem
-            label="Search Image"
-            key="search-image"
-            id="search-image"
-            leadingAccessory={{ type: "icon", icon: SearchIcon }}
-        >
-            {Object.keys(Engines).map((engine, i) => {
-                const key = "search-image-" + engine;
+        <>
+            {Object.keys(Engines).map(engine => {
+                const key = `${keyPrefix}-${engine}`;
                 return (
                     <Menu.MenuItem
                         key={key}
@@ -57,14 +58,63 @@ function makeSearchItem(src: string) {
                 );
             })}
             <Menu.MenuItem
-                key="search-image-all"
-                id="search-image-all"
+                key={`${keyPrefix}-all`}
+                id={`${keyPrefix}-all`}
                 label="All"
                 leadingAccessory={{ type: "icon", icon: OpenExternalIcon }}
                 action={() => Object.values(Engines).forEach(e => search(src, e))}
             />
+        </>
+    );
+}
+
+function makeSearchItem(src: string) {
+    return (
+        <Menu.MenuItem
+            label="Search Image"
+            key="search-image"
+            id="search-image"
+            leadingAccessory={{ type: "icon", icon: SearchIcon }}
+        >
+            {makeEngineItems(src)}
         </Menu.MenuItem>
     );
+}
+
+function collectMessageImages(message: Message): SearchableImage[] {
+    const seen = new Set<string>();
+    const results: SearchableImage[] = [];
+
+    const push = (url: string | undefined, label: string) => {
+        if (!url || seen.has(url)) return;
+        seen.add(url);
+        results.push({ url, label });
+    };
+
+    const inspect = (m: Pick<Message, "attachments" | "embeds">) => {
+        for (const att of m.attachments ?? []) {
+            const ct = att.content_type?.toLowerCase() ?? "";
+            const isVideo = ct.startsWith("video/") || ct.startsWith("audio/");
+            const isImage = ct.startsWith("image/") || (!isVideo && att.width != null && att.height != null);
+            if (!isImage) continue;
+            push(att.url ?? att.proxy_url, att.filename || `Image ${results.length + 1}`);
+        }
+        for (const embed of m.embeds ?? []) {
+            if (embed.image?.url || embed.image?.proxyURL) {
+                push(embed.image.url ?? embed.image.proxyURL, embed.rawTitle || `Embed ${results.length + 1}`);
+            }
+            if (embed.thumbnail?.url || embed.thumbnail?.proxyURL) {
+                push(embed.thumbnail.url ?? embed.thumbnail.proxyURL, embed.rawTitle || `Thumbnail ${results.length + 1}`);
+            }
+        }
+    };
+
+    inspect(message);
+    for (const snap of message.messageSnapshots ?? []) {
+        if (snap?.message) inspect(snap.message);
+    }
+
+    return results;
 }
 
 const messageContextMenuPatch: NavContextMenuPatchCallback = (children, props) => {
@@ -102,5 +152,41 @@ export default definePlugin({
     contextMenus: {
         "message": messageContextMenuPatch,
         "image-context": imageContextMenuPatch
+    },
+
+    messagePopoverButton: {
+        icon: SearchIcon,
+        render(msg) {
+            const images = collectMessageImages(msg);
+            if (images.length === 0) return null;
+
+            return {
+                label: "Reverse Image Search",
+                icon: SearchIcon,
+                onClick: e => {
+                    e.stopPropagation();
+                    ContextMenuApi.openContextMenu(e, () => (
+                        <Menu.Menu
+                            navId="vc-reverse-image-search"
+                            onClose={ContextMenuApi.closeContextMenu}
+                            aria-label="Reverse Image Search"
+                        >
+                            {images.length === 1
+                                ? makeEngineItems(images[0].url)
+                                : images.map((img, i) => (
+                                    <Menu.MenuItem
+                                        key={`search-image-item-${i}`}
+                                        id={`search-image-item-${i}`}
+                                        label={img.label.length > 36 ? `${img.label.slice(0, 35)}...` : img.label}
+                                        leadingAccessory={{ type: "image", src: img.url }}
+                                    >
+                                        {makeEngineItems(img.url, `search-image-${i}`)}
+                                    </Menu.MenuItem>
+                                ))}
+                        </Menu.Menu>
+                    ));
+                }
+            };
+        }
     }
 });
