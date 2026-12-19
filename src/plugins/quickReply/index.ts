@@ -24,7 +24,7 @@ import { Devs, IS_MAC } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
 import { Message } from "@vencord/discord-types";
 import { MessageFlags } from "@vencord/discord-types/enums";
-import { ChannelStore, ComponentDispatch, FluxDispatcher as Dispatcher, MessageActions, MessageStore, MessageTypeSets, PermissionsBits, PermissionStore, RelationshipStore, SelectedChannelStore, UserStore } from "@webpack/common";
+import { ChannelStore, ComponentDispatch, FluxDispatcher as Dispatcher, MessageActions, MessageStore, MessageTypeSets, PendingReplyStore, PermissionsBits, PermissionStore, RelationshipStore, SelectedChannelStore, showToast, UserStore } from "@webpack/common";
 
 let currentlyReplyingId: string | null = null;
 let currentlyEditingId: string | null = null;
@@ -102,6 +102,25 @@ const isCtrl = (e: KeyboardEvent) => IS_MAC ? e.metaKey : e.ctrlKey;
 const isAltOrMeta = (e: KeyboardEvent) => e.altKey || (!IS_MAC && e.metaKey);
 
 function onKeydown(e: KeyboardEvent) {
+    if (isCtrl(e) && e.altKey && !e.shiftKey && e.code === "KeyM") {
+        const channelId = SelectedChannelStore.getChannelId();
+        const pending = channelId ? PendingReplyStore.getPendingReply(channelId) : undefined;
+        if (!pending) return;
+
+        e.preventDefault();
+        const nextMention = !pending.shouldMention;
+        Dispatcher.dispatch({
+            type: "CREATE_PENDING_REPLY",
+            channel: pending.channel,
+            message: pending.message,
+            shouldMention: nextMention,
+            showMentionToggle: pending.showMentionToggle,
+            _isQuickReply: true
+        });
+        showToast({ text: nextMention ? "Reply ping: On" : "Reply ping: Off" });
+        return;
+    }
+
     const isUp = e.key === "ArrowUp";
     if (!isUp && e.key !== "ArrowDown") return;
     if (!isCtrl(e) || isAltOrMeta(e)) return;
@@ -133,9 +152,13 @@ function jumpIfOffScreen(channelId: string, messageId: string) {
 }
 
 function getNextMessage(isUp: boolean, isReply: boolean) {
-    let messages: Message[] = MessageStore.getMessages(SelectedChannelStore.getChannelId())._array;
+    const channelId = SelectedChannelStore.getChannelId();
+    if (!channelId) return null;
 
-    const meId = UserStore.getCurrentUser().id;
+    let messages: Message[] = MessageStore.getMessages(channelId)?._array ?? [];
+
+    const meId = UserStore.getCurrentUser()?.id;
+    if (!meId) return null;
     const hasNoBlockedMessages = isPluginEnabled(NoBlockedMessagesPlugin.name);
 
     messages = messages.filter(m => {
@@ -183,7 +206,9 @@ function shouldMention(message: Message) {
 
 // handle next/prev reply
 function nextReply(isUp: boolean) {
-    const currChannel = ChannelStore.getChannel(SelectedChannelStore.getChannelId());
+    const channelId = SelectedChannelStore.getChannelId();
+    const currChannel = channelId ? ChannelStore.getChannel(channelId) : undefined;
+    if (!currChannel) return;
     if (currChannel.guild_id && !PermissionStore.can(PermissionsBits.SEND_MESSAGES, currChannel)) return;
 
     const message = getNextMessage(isUp, true);
@@ -213,7 +238,9 @@ function nextReply(isUp: boolean) {
 
 // handle next/prev edit
 function nextEdit(isUp: boolean) {
-    const currChannel = ChannelStore.getChannel(SelectedChannelStore.getChannelId());
+    const channelId = SelectedChannelStore.getChannelId();
+    const currChannel = channelId ? ChannelStore.getChannel(channelId) : undefined;
+    if (!currChannel) return;
     if (currChannel.guild_id && !PermissionStore.can(PermissionsBits.SEND_MESSAGES, currChannel)) return;
     const message = getNextMessage(isUp, false);
 
