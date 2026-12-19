@@ -19,9 +19,10 @@
 import { ChatBarButton, ChatBarButtonFactory } from "@api/ChatButtons";
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
 import { findGroupChildrenByChildId, NavContextMenuPatchCallback } from "@api/ContextMenu";
-import { plugins } from "@api/PluginManager";
+import { isPluginEnabled, plugins } from "@api/PluginManager";
 import { definePluginSettings } from "@api/Settings";
 import { openPluginModal } from "@components/settings";
+import TypingTweaks from "@plugins/typingTweaks";
 import { Devs, EquicordDevs } from "@utils/constants";
 import { useForceUpdater } from "@utils/react";
 import definePlugin, { OptionType } from "@utils/types";
@@ -584,6 +585,7 @@ export default definePlugin({
 
     async startTyping(channelId: string) {
         if (isExplicitlyDisallowed(channelId) && !isImplicitlyAllowed(channelId)) {
+            if (isPluginEnabled(TypingTweaks.name)) TypingTweaks.previewHiddenTyping(channelId);
             return;
         }
 

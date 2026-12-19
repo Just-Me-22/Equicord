@@ -56,11 +56,37 @@ const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         default: false,
         restartNeeded: true,
-        description: "Shows you if other people can see you typing"
+        description: "Show your own typing indicator, including a private preview when SilentTyping hides it."
     }
 });
 
+let previewChannel: string | undefined;
+let previewTimer: ReturnType<typeof setTimeout>;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+function setPreview(channelId?: string) {
+    clearTimeout(previewTimer);
+    if (channelId) previewTimer = setTimeout(clearPreview, 10_000);
+    if (channelId === previewChannel) return;
+    previewChannel = channelId;
+    for (const listener of listeners) listener();
+}
+
+function clearPreview() {
+    setPreview();
+}
+
+function usePrivatePreview(channelId?: string) {
+    return React.useSyncExternalStore(subscribe, () => !!channelId && previewChannel === channelId);
+}
+
 function useTypingUsers(channel: Channel | undefined): User[] {
+    const preview = usePrivatePreview(channel?.id);
     const typingUserIds = useStateFromStores(
         [TypingStore, AuthenticationStore, RelationshipStore],
         () => {
@@ -69,14 +95,15 @@ function useTypingUsers(channel: Channel | undefined): User[] {
             }
 
             const myId = AuthenticationStore.getId();
-            return Object.keys(TypingStore.getTypingUsers(channel.id))
-                .filter(id => {
-                    if (!id || RelationshipStore.isBlockedOrIgnored(id)) return false;
-                    if (id === myId) return settings.store.amITyping;
-                    return true;
-                });
+            const ids = Object.keys(TypingStore.getTypingUsers(channel.id));
+            if (preview && myId && !ids.includes(myId)) ids.push(myId);
+            return ids.filter(id => {
+                if (!id || RelationshipStore.isBlockedOrIgnored(id)) return false;
+                if (id === myId) return settings.store.amITyping;
+                return true;
+            });
         },
-        [channel?.id],
+        [channel?.id, preview],
         areArraysTheSame
     );
 
@@ -220,14 +247,64 @@ export default definePlugin({
             }
         },
         {
-            find: "this.handleDismissInviteEducation",
+            find: "isPreviewingOwnTypingIndicator:",
             predicate: () => settings.store.amITyping,
-            replacement: {
-                match: /\.filter\((\i)=>\1!==\i\?\.id\)/,
-                replace: ""
-            }
+            group: true,
+            replacement: [
+                {
+                    match: /\(0,\i\.\i\)\(\[\i\.\i\],\(\)=>\i\.\i\.getTypingUsers\((\i\.id)\)\)/,
+                    replace: "$self.usePreviewMap($1,$&)"
+                },
+                {
+                    match: /(?<=\.keys\(\))\.filter\((\i)=>\1!==\i\?\.id\)(?=\.reject\()/,
+                    replace: ""
+                },
+                {
+                    match: /(?<=typingUserIds:)(\i)(?=\}\))/,
+                    replace: "$self.withSelf(arguments[0].channel.id,$1)"
+                },
+                {
+                    match: /(?=\i\?\i\.default\.getUser\((\i)\)\?\.typingIndicatorStyle:)/,
+                    replace: "$self.isSelf($1)||"
+                },
+                {
+                    match: /(?=null!=(\i)&&null!=\i&&\i\.default\.track\(\i\.\i\.TYPING_INDICATOR_STYLE_SEEN,)/,
+                    replace: "!$self.isSelf($1)&&"
+                }
+            ]
         }
     ],
+
+    previewHiddenTyping(channelId: string) {
+        if (settings.store.amITyping) setPreview(channelId);
+    },
+
+    usePreviewMap(channelId: string, users: Record<string, number>) {
+        const preview = usePrivatePreview(channelId);
+        const id = AuthenticationStore.getId();
+        return preview && id ? { ...users, [id]: true } : users;
+    },
+
+    withSelf(channelId: string, ids: string[]) {
+        const id = AuthenticationStore.getId();
+        if (!id || (previewChannel !== channelId && !TypingStore.isTyping(channelId, id))) return ids;
+        return [...ids, id];
+    },
+
+    isSelf: (userId: string) => userId === AuthenticationStore.getId(),
+
+    flux: {
+        TYPING_STOP_LOCAL({ channelId }) {
+            if (previewChannel === channelId) clearPreview();
+        },
+        MESSAGE_CREATE({ channelId, message }) {
+            if (previewChannel && previewChannel === channelId && message.author.id === AuthenticationStore.getId()) clearPreview();
+        },
+        CHANNEL_SELECT: clearPreview,
+        LOGOUT: clearPreview
+    },
+
+    stop: clearPreview,
 
     renderTypingUsers: (props: TypingUsersProps) => <TypingUsers {...props} />
 });
